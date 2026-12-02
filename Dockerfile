@@ -26,6 +26,10 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 WORKDIR /var/www/html
 
 COPY . .
+# Recreate Laravel public storage link for Linux containers
+RUN rm -rf public/storage \
+    && ln -s ../storage/app/public public/storage
+
 
 RUN COMPOSER_MAX_PARALLEL_HTTP=1 COMPOSER_PROCESS_TIMEOUT=600 \
     composer install --no-interaction --prefer-dist --optimize-autoloader --no-progress \

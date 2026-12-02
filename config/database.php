@@ -109,6 +109,21 @@ return [
             'search_path' => 'public',
             'sslmode' => 'prefer',
         ],
+
+        'pgsql_primary' => [
+            'driver' => 'pgsql',
+            'host' => env('PGSQL_WRITE_HOST', 'ecommerce-primary'),
+            'port' => env('PGSQL_PORT', '5432'),
+            'database' => env('PGSQL_DATABASE', 'ecommerce'),
+            'username' => env('PGSQL_USERNAME', 'ecommerce_user'),
+            'password' => env('PGSQL_PASSWORD', 'ecommerce_dev_password'),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => 'prefer',
+        ],
+
         'sqlsrv' => [
             'driver' => 'sqlsrv',
             'url' => env('DB_URL'),
