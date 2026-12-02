@@ -14,7 +14,7 @@ services:
             PGSQL_PORT: "5432"
             PGSQL_DATABASE: ecommerce
             PGSQL_USERNAME: ecommerce_user
-            PGSQL_PASSWORD: ${PGSQL_PASSWORD}
+            PGSQL_PASSWORD: ${PGSQL_PASSWORD:-ecommerce_dev_password}
             PGSQL_READ_HOST: ecommerce-replica
             PGSQL_WRITE_HOST: ecommerce-primary
             REVERB_HOST: reverb
@@ -50,7 +50,7 @@ services:
             PGSQL_PORT: "5432"
             PGSQL_DATABASE: ecommerce
             PGSQL_USERNAME: ecommerce_user
-            PGSQL_PASSWORD: ${PGSQL_PASSWORD}
+            PGSQL_PASSWORD: ${PGSQL_PASSWORD:-ecommerce_dev_password}
             PGSQL_READ_HOST: ecommerce-replica
             PGSQL_WRITE_HOST: ecommerce-primary
             REVERB_HOST: reverb
@@ -86,7 +86,7 @@ services:
             PGSQL_PORT: "5432"
             PGSQL_DATABASE: ecommerce
             PGSQL_USERNAME: ecommerce_user
-            PGSQL_PASSWORD: ${PGSQL_PASSWORD}
+            PGSQL_PASSWORD: ${PGSQL_PASSWORD:-ecommerce_dev_password}
             PGSQL_READ_HOST: ecommerce-replica
             PGSQL_WRITE_HOST: ecommerce-primary
             REVERB_HOST: reverb
@@ -129,7 +129,7 @@ services:
             PGSQL_PORT: "5432"
             PGSQL_DATABASE: ecommerce
             PGSQL_USERNAME: ecommerce_user
-            PGSQL_PASSWORD: ${PGSQL_PASSWORD}
+            PGSQL_PASSWORD: ${PGSQL_PASSWORD:-ecommerce_dev_password}
             PGSQL_READ_HOST: ecommerce-replica
             PGSQL_WRITE_HOST: ecommerce-primary
         volumes:
