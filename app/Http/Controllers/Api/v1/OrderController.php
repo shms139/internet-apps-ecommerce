@@ -15,6 +15,7 @@ use App\Jobs\SendOrderConfirmationEmail;
 use App\Events\OrderCreated;
 use App\Events\OrderStatusUpdated;
 
+
 class OrderController extends Controller
 {
     public function index(Request $request)
@@ -90,10 +91,17 @@ class OrderController extends Controller
             // The reservation outcome may be unknown after a timeout.
             $this->releaseSafely($inventory, $reservationId);
 
-            Log::error('Inventory reservation communication failed.', [
-                'reservation_id' => $reservationId,
-                'exception' => $exception->getMessage(),
-            ]);
+            Log::channel('observability')->error(
+                'inventory_reservation_communication_failed',
+                [
+                    'service' => 'laravel',
+                    'instance' => config('monitoring.instance', gethostname()),
+                    'event' => 'inventory_reservation_communication_failed',
+                    'correlation_id' => $request->attributes->get('correlation_id'),
+                    'reservation_id' => $reservationId,
+                    'exception_class' => $exception::class,
+                ]
+            );
 
             return response()->json([
                 'message' => 'Inventory service is unavailable. Please retry.',
@@ -146,11 +154,25 @@ class OrderController extends Controller
             ], 500);
         }
 
+        // Log successful order creation with the request correlation ID.
+        $correlationId = $request->attributes->get('correlation_id');
+
+        Log::channel('observability')->info('order_created', [
+            'service' => 'laravel',
+            'instance' => config('monitoring.instance', gethostname()),
+            'event' => 'order_created',
+            'correlation_id' => $correlationId,
+            'order_id' => $order->id,
+        ]);
+
         // Queue order confirmation email after successful order creation.
         $emailQueued = false;
 
         try {
-            SendOrderConfirmationEmail::dispatch((int) $order->id);
+            SendOrderConfirmationEmail::dispatch(
+                (int) $order->id,
+                $correlationId
+            );
             $emailQueued = true;
         } catch (Throwable $exception) {
             Log::error('Failed to queue order confirmation email.', [
@@ -176,6 +198,7 @@ class OrderController extends Controller
         ], 201);
 
     }
+
     private function releaseSafely(
         InventoryGrpcClient $inventory,
         string $reservationId
@@ -185,10 +208,19 @@ class OrderController extends Controller
 
             return (bool) $result['success'];
         } catch (Throwable $exception) {
-            Log::critical('Inventory reservation release failed.', [
-                'reservation_id' => $reservationId,
-                'exception' => $exception->getMessage(),
-            ]);
+            Log::channel('observability')->critical(
+                'inventory_reservation_release_failed',
+                [
+                    'service' => 'laravel',
+                    'instance' => config('monitoring.instance', gethostname()),
+                    'event' => 'inventory_reservation_release_failed',
+                    'reservation_id' => $reservationId,
+                    'correlation_id' => app()->bound('correlation_id')
+                        ? app('correlation_id')
+                        : null,
+                    'exception_class' => $exception::class,
+                ]
+            );
 
             return false;
         }

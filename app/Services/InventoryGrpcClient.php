@@ -10,8 +10,8 @@ use Inventory\ReserveStockRequest;
 use Inventory\SetStockRequest;
 use Inventory\StockItem;
 use Illuminate\Support\Str;
-use RuntimeException;
 use InvalidArgumentException;
+use RuntimeException;
 use Throwable;
 
 class InventoryGrpcClient
@@ -59,7 +59,7 @@ class InventoryGrpcClient
         $response = $this->await(
             $this->client->GetStock(
                 $request,
-                [],
+                $this->correlationMetadata(),
                 ['timeout' => $this->timeout]
             )
         );
@@ -88,7 +88,7 @@ class InventoryGrpcClient
         $response = $this->await(
             $this->client->SetStock(
                 $request,
-                [],
+                $this->correlationMetadata(),
                 ['timeout' => $this->timeout]
             )
         );
@@ -101,12 +101,6 @@ class InventoryGrpcClient
 
     /**
      * Reserve multiple products atomically.
-     *
-     * Expected items:
-     * [
-     *     ['product_id' => 1, 'quantity' => 2],
-     *     ['product_id' => 2, 'quantity' => 1],
-     * ]
      */
     public function reserveStock(
         string $reservationId,
@@ -150,7 +144,7 @@ class InventoryGrpcClient
         $response = $this->await(
             $this->client->ReserveStock(
                 $request,
-                [],
+                $this->correlationMetadata(),
                 ['timeout' => $this->timeout]
             )
         );
@@ -178,7 +172,7 @@ class InventoryGrpcClient
         $response = $this->await(
             $this->client->ReleaseStock(
                 $request,
-                [],
+                $this->correlationMetadata(),
                 ['timeout' => $this->timeout]
             )
         );
@@ -198,8 +192,7 @@ class InventoryGrpcClient
             [$response, $status] = $call->wait();
         } catch (Throwable $exception) {
             throw new RuntimeException(
-                'Inventory gRPC communication failed: ' .
-                $exception->getMessage(),
+                'Inventory gRPC communication failed.',
                 0,
                 $exception
             );
@@ -208,13 +201,28 @@ class InventoryGrpcClient
         if ($status->code !== \Grpc\STATUS_OK) {
             throw new RuntimeException(
                 sprintf(
-                    'Inventory gRPC error [%s]: %s',
-                    $status->code,
-                    $status->details
+                    'Inventory gRPC request failed with status code %s.',
+                    $status->code
                 )
             );
         }
 
         return $response;
+    }
+
+    /**
+     * Forward the HTTP correlation ID to the inventory gRPC service.
+     */
+    private function correlationMetadata(): array
+    {
+        if (!app()->bound('correlation_id')) {
+            return [];
+        }
+
+        return [
+            'x-correlation-id' => [
+                (string) app('correlation_id'),
+            ],
+        ];
     }
 }

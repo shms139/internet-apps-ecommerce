@@ -10,6 +10,7 @@ services:
             - .env
         environment:
             DB_CONNECTION: pgsql
+            MONITORING_INSTANCE: app
             PGSQL_HOST: ecommerce-primary
             PGSQL_PORT: "5432"
             PGSQL_DATABASE: ecommerce
@@ -46,6 +47,7 @@ services:
             - .env
         environment:
             DB_CONNECTION: pgsql
+            MONITORING_INSTANCE: app2
             PGSQL_HOST: ecommerce-primary
             PGSQL_PORT: "5432"
             PGSQL_DATABASE: ecommerce
@@ -82,6 +84,7 @@ services:
             - .env
         environment:
             DB_CONNECTION: pgsql
+            MONITORING_INSTANCE: app3
             PGSQL_HOST: ecommerce-primary
             PGSQL_PORT: "5432"
             PGSQL_DATABASE: ecommerce
@@ -186,8 +189,11 @@ services:
             RABBITMQ_DEFAULT_VHOST: /
         ports:
             - "15672:15672"
+        expose:
+            - "15692"
         volumes:
             - rabbitmq-data:/var/lib/rabbitmq
+            - ./monitoring/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
         healthcheck:
             test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
             interval: 10s
@@ -295,10 +301,78 @@ services:
             retries: 30
         restart: unless-stopped
 
+    prometheus:
+        image: prom/prometheus:v3.16.0
+        container_name: ecommerce-prometheus
 
+        command:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=15d
+            - --web.enable-lifecycle
+
+        ports:
+            - "127.0.0.1:9090:9090"
+
+        volumes:
+            - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+            - ./monitoring/prometheus/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
+            - prometheus-data:/prometheus
+
+        depends_on:
+            - rabbitmq
+            - alertmanager
+
+        restart: unless-stopped
+
+    alertmanager:
+        image: prom/alertmanager:v0.35.1
+        container_name: ecommerce-alertmanager
+
+        command:
+            - --config.file=/etc/alertmanager/alertmanager.yml
+            - --storage.path=/alertmanager
+
+        ports:
+            - "127.0.0.1:9093:9093"
+
+        volumes:
+            - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+            - alertmanager-data:/alertmanager
+
+        restart: unless-stopped
+
+    grafana:
+            image: grafana/grafana:13.2.7
+            container_name: ecommerce-grafana
+
+            environment:
+                GF_SECURITY_ADMIN_USER: admin
+                GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+                GF_USERS_ALLOW_SIGN_UP: "false"
+
+            ports:
+                - "127.0.0.1:3000:3000"
+
+            volumes:
+                - grafana-data:/var/lib/grafana
+
+                - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+
+                - ./monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+
+                - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+            depends_on:
+                - prometheus
+
+            restart: unless-stopped
 volumes:
     inventory-data:
     redis-data:
     ecommerce-primary-data:
     ecommerce-replica-data:
     rabbitmq-data:
+    prometheus-data:
+    alertmanager-data:
+    grafana-data:

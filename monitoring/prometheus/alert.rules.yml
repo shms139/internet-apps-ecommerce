@@ -1,0 +1,56 @@
+groups:
+  - name: ecommerce-application-alerts
+    rules:
+
+      - alert: LaravelReplicaDown
+        expr: up{job="laravel"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Laravel replica is down"
+          description: "Prometheus cannot scrape Laravel instance {{ $labels.instance }}."
+      - alert: LaravelHttp5xxDetected
+        expr: sum(rate(laravel_http_errors_total[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Laravel HTTP 5xx errors detected"
+          description: "Laravel is reporting HTTP 5xx errors."
+
+      - alert: LaravelHighP95Latency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, replica) (
+              rate(laravel_http_request_duration_seconds_bucket[5m])
+            )
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Laravel response time is high"
+          description: "P95 response time for {{ $labels.replica }} exceeded 1 second."
+
+  - name: ecommerce-infrastructure-alerts
+    rules:
+
+      - alert: RabbitMQExporterDown
+        expr: up{job="rabbitmq"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "RabbitMQ monitoring endpoint is unavailable"
+          description: "Prometheus cannot scrape RabbitMQ metrics."
+
+      - alert: RabbitMQEmailQueueBacklog
+        expr: rabbitmq_detailed_queue_messages{queue="emails",vhost="/"} > 20
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RabbitMQ email queue backlog is high"
+          description: "The emails queue contains more than 20 messages for at least one minute."
