@@ -1,10 +1,10 @@
 import hashlib
 import json
-import logging
 import os
-import time
+import socket
 import uuid
 from concurrent import futures
+from datetime import datetime, timezone
 
 import grpc
 import inventory_pb2
@@ -13,16 +13,68 @@ import inventory_pb2_grpc
 from database import get_connection, initialize_database
 
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s"
-)
-logger = logging.getLogger("inventory-service")
+LOG_LEVELS = {
+    "DEBUG": 100,
+    "INFO": 200,
+    "WARNING": 300,
+    "ERROR": 400,
+    "CRITICAL": 500,
+}
+
+
+def get_correlation_id(context):
+    for item in context.invocation_metadata():
+        if item.key.lower() == "x-correlation-id":
+            try:
+                return str(uuid.UUID(item.value))
+            except (ValueError, TypeError, AttributeError):
+                return "missing"
+
+    return "missing"
+
+
+def log_json(event, correlation_id, level_name="INFO", **fields):
+    level_name = level_name.upper()
+
+    record = {
+        "message": event,
+        "context": {
+            "service": "inventory-service",
+            "instance": socket.gethostname(),
+            "event": event,
+            "correlation_id": correlation_id,
+            **fields,
+        },
+        "level": LOG_LEVELS.get(level_name, 200),
+        "level_name": level_name,
+        "channel": "observability",
+        "datetime": datetime.now(timezone.utc).isoformat(),
+        "extra": {},
+    }
+
+    print(
+        json.dumps(
+            record,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            default=str,
+        ),
+        flush=True,
+    )
 
 
 class InventoryService(inventory_pb2_grpc.InventoryServiceServicer):
 
     def GetStock(self, request, context):
+        correlation_id = get_correlation_id(context)
+
+        log_json(
+            "inventory_rpc_received",
+            correlation_id,
+            rpc_method="GetStock",
+            product_id=request.product_id,
+        )
+
         try:
             with get_connection() as connection:
                 row = connection.execute(
@@ -45,14 +97,38 @@ class InventoryService(inventory_pb2_grpc.InventoryServiceServicer):
                 available_quantity=row[0]
             )
 
-        except Exception:
-            logger.exception("GetStock failed")
+        except Exception as exception:
+            log_json(
+                "inventory_rpc_failed",
+                correlation_id,
+                level_name="ERROR",
+                rpc_method="GetStock",
+                exception_class=type(exception).__name__,
+            )
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details("Could not read inventory")
             return inventory_pb2.GetStockResponse()
 
     def SetStock(self, request, context):
+        correlation_id = get_correlation_id(context)
+
+        log_json(
+            "inventory_rpc_received",
+            correlation_id,
+            rpc_method="SetStock",
+            product_id=request.product_id,
+            quantity=request.quantity,
+        )
+
         if request.product_id <= 0 or request.quantity < 0:
+            log_json(
+                "inventory_rpc_rejected",
+                correlation_id,
+                level_name="WARNING",
+                rpc_method="SetStock",
+                reason="invalid_product_id_or_quantity",
+            )
+
             return inventory_pb2.SetStockResponse(
                 success=False,
                 message="Invalid product ID or stock quantity"
@@ -78,8 +154,14 @@ class InventoryService(inventory_pb2_grpc.InventoryServiceServicer):
                 message="Stock updated successfully"
             )
 
-        except Exception:
-            logger.exception("SetStock failed")
+        except Exception as exception:
+            log_json(
+                "inventory_rpc_failed",
+                correlation_id,
+                level_name="ERROR",
+                rpc_method="SetStock",
+                exception_class=type(exception).__name__,
+            )
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details("Could not update inventory")
             return inventory_pb2.SetStockResponse(
@@ -88,12 +170,31 @@ class InventoryService(inventory_pb2_grpc.InventoryServiceServicer):
             )
 
     def ReserveStock(self, request, context):
+        correlation_id = get_correlation_id(context)
+
+        log_json(
+            "inventory_rpc_received",
+            correlation_id,
+            rpc_method="ReserveStock",
+            reservation_id=request.reservation_id,
+            items_count=len(request.items),
+        )
+
         try:
             reservation_id = str(uuid.UUID(request.reservation_id))
 
             quantities = {}
+
             for item in request.items:
                 if item.product_id <= 0 or item.quantity <= 0:
+                    log_json(
+                        "inventory_rpc_rejected",
+                        correlation_id,
+                        level_name="WARNING",
+                        rpc_method="ReserveStock",
+                        reason="invalid_product_id_or_quantity",
+                    )
+
                     return inventory_pb2.ReserveStockResponse(
                         success=False,
                         message="Invalid product ID or quantity"
@@ -104,6 +205,14 @@ class InventoryService(inventory_pb2_grpc.InventoryServiceServicer):
                 )
 
             if not quantities:
+                log_json(
+                    "inventory_rpc_rejected",
+                    correlation_id,
+                    level_name="WARNING",
+                    rpc_method="ReserveStock",
+                    reason="empty_reservation",
+                )
+
                 return inventory_pb2.ReserveStockResponse(
                     success=False,
                     message="Reservation must contain at least one item"
@@ -211,19 +320,41 @@ class InventoryService(inventory_pb2_grpc.InventoryServiceServicer):
                         (reservation_id, product_id, quantity)
                     )
 
+            log_json(
+                "inventory_rpc_completed",
+                correlation_id,
+                rpc_method="ReserveStock",
+                reservation_id=reservation_id,
+                result="reserved",
+            )
+
             return inventory_pb2.ReserveStockResponse(
                 success=True,
                 message="Stock reserved successfully"
             )
 
-        except ValueError:
+        except ValueError as exception:
+            log_json(
+                "inventory_rpc_rejected",
+                correlation_id,
+                level_name="WARNING",
+                rpc_method="ReserveStock",
+                exception_class=type(exception).__name__,
+            )
+
             return inventory_pb2.ReserveStockResponse(
                 success=False,
                 message="Invalid reservation UUID"
             )
 
-        except Exception:
-            logger.exception("ReserveStock failed")
+        except Exception as exception:
+            log_json(
+                "inventory_rpc_failed",
+                correlation_id,
+                level_name="ERROR",
+                rpc_method="ReserveStock",
+                exception_class=type(exception).__name__,
+            )
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details("Could not reserve inventory")
             return inventory_pb2.ReserveStockResponse(
@@ -232,6 +363,15 @@ class InventoryService(inventory_pb2_grpc.InventoryServiceServicer):
             )
 
     def ReleaseStock(self, request, context):
+        correlation_id = get_correlation_id(context)
+
+        log_json(
+            "inventory_rpc_received",
+            correlation_id,
+            rpc_method="ReleaseStock",
+            reservation_id=request.reservation_id,
+        )
+
         try:
             reservation_id = str(uuid.UUID(request.reservation_id))
 
@@ -294,19 +434,41 @@ class InventoryService(inventory_pb2_grpc.InventoryServiceServicer):
                     (reservation_id,)
                 )
 
+            log_json(
+                "inventory_rpc_completed",
+                correlation_id,
+                rpc_method="ReleaseStock",
+                reservation_id=reservation_id,
+                result="released",
+            )
+
             return inventory_pb2.ReleaseStockResponse(
                 success=True,
                 message="Stock released successfully"
             )
 
-        except ValueError:
+        except ValueError as exception:
+            log_json(
+                "inventory_rpc_rejected",
+                correlation_id,
+                level_name="WARNING",
+                rpc_method="ReleaseStock",
+                exception_class=type(exception).__name__,
+            )
+
             return inventory_pb2.ReleaseStockResponse(
                 success=False,
                 message="Invalid reservation UUID"
             )
 
-        except Exception:
-            logger.exception("ReleaseStock failed")
+        except Exception as exception:
+            log_json(
+                "inventory_rpc_failed",
+                correlation_id,
+                level_name="ERROR",
+                rpc_method="ReleaseStock",
+                exception_class=type(exception).__name__,
+            )
             context.set_code(grpc.StatusCode.INTERNAL)
             context.set_details("Could not release inventory")
             return inventory_pb2.ReleaseStockResponse(
@@ -331,7 +493,12 @@ def serve():
     server.add_insecure_port(f"[::]:{port}")
     server.start()
 
-    logger.info("Inventory gRPC service is listening on port %s", port)
+    log_json(
+        "inventory_service_started",
+        None,
+        port=port,
+    )
+
     server.wait_for_termination()
 
 

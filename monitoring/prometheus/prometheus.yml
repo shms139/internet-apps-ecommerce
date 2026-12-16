@@ -1,0 +1,42 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - "alertmanager:9093"
+
+rule_files:
+  - "/etc/prometheus/alert.rules.yml"
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets:
+          - "prometheus:9090"
+  - job_name: "rabbitmq"
+    metrics_path: "/metrics/detailed"
+    params:
+      family:
+        - "queue_coarse_metrics"
+        - "queue_consumer_count"
+        - "queue_delivery_metrics"
+      queue:
+        - "emails"
+    static_configs:
+      - targets:
+          - "rabbitmq:15692"
+  - job_name: "laravel"
+    metrics_path: "/metrics"
+
+    static_configs:
+      - targets:
+          - "app:8000"
+
+      - targets:
+          - "app2:8000"
+
+      - targets:
+          - "app3:8000"

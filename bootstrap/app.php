@@ -12,7 +12,8 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 use App\Http\Middleware\AdminMiddleware;
-
+use App\Http\Middleware\CollectRequestMetrics;
+use App\Http\Middleware\CorrelationIdMiddleware;
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
@@ -34,7 +35,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'admin' => AdminMiddleware::class,
         ]);
-
+        $middleware->appendToGroup(
+            'api',
+            CollectRequestMetrics::class
+        );
+        $middleware->prepend(CorrelationIdMiddleware::class);
         $middleware->redirectGuestsTo(
             fn ($request) => $request->expectsJson() ? null : '/login'
         );
